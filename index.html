@@ -1,0 +1,2248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>BUILD ROYALE 3D: ISLAND CLASH</title>
+    <!-- Tailwind CSS for crisp, responsive Fortnite-inspired HUD -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Primary Three.js r128 CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Fonts: Fredoka & Orbitron for bold, playful Battle Royale typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Orbitron:wght@700;800;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: linear-gradient(180deg, #0ea5e9 0%, #7dd3fc 100%);
+            font-family: 'Fredoka', sans-serif;
+            color: #ffffff;
+        }
+        .font-orbitron {
+            font-family: 'Orbitron', sans-serif;
+        }
+        #threeContainer {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .br-panel {
+            background: rgba(11, 19, 38, 0.78);
+            backdrop-filter: blur(10px);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+        }
+        .br-btn {
+            transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.15s ease, box-shadow 0.15s ease;
+        }
+        .br-btn:hover {
+            transform: translateY(-2px) scale(1.03);
+            filter: brightness(1.1);
+        }
+        .br-btn:active {
+            transform: translateY(2px) scale(0.96);
+        }
+        @keyframes pulseGold {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.7), 0 10px 25px rgba(245, 158, 11, 0.5); }
+            50% { box-shadow: 0 0 0 12px rgba(250, 204, 21, 0), 0 10px 30px rgba(245, 158, 11, 0.85); }
+        }
+        .play-glow {
+            animation: pulseGold 1.8s infinite;
+        }
+        @keyframes logoFloat {
+            0%, 100% { transform: translateY(0px) rotate(-0.8deg); }
+            50% { transform: translateY(-6px) rotate(0.8deg); }
+        }
+        .logo-float {
+            animation: logoFloat 3s ease-in-out infinite;
+        }
+        /* Crosshair & Hitmarker */
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 15;
+        }
+        .slot-active {
+            border-color: #facc15 !important;
+            background: rgba(250, 204, 21, 0.22) !important;
+            transform: translateY(-4px) scale(1.05);
+            box-shadow: 0 0 16px rgba(250, 204, 21, 0.55);
+        }
+        .build-active {
+            border-color: #22d3ee !important;
+            background: rgba(34, 211, 238, 0.25) !important;
+            transform: translateY(-4px) scale(1.05);
+            box-shadow: 0 0 16px rgba(34, 211, 238, 0.6);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Fullscreen 3D World Mount -->
+    <div id="threeContainer"></div>
+
+    <!-- CENTER DYNAMIC CROSSHAIR & HITMARKER -->
+    <div id="crosshair" class="hidden">
+        <div id="crosshairRing" class="w-7 h-7 rounded-full border-2 border-white/80 flex items-center justify-center transition-transform duration-75">
+            <div class="w-1.5 h-1.5 rounded-full bg-amber-300"></div>
+        </div>
+        <!-- X Hitmarker -->
+        <div id="hitmarker" class="hidden absolute inset-0 flex items-center justify-center">
+            <div class="w-6 h-0.5 bg-amber-300 rotate-45 absolute"></div>
+            <div class="w-6 h-0.5 bg-amber-300 -rotate-45 absolute"></div>
+        </div>
+    </div>
+
+    <!-- INTERACTION PROMPT (Loot Chest / Supply Drop) -->
+    <div id="interactPrompt" class="fixed top-[60%] left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full bg-amber-400 text-slate-950 font-orbitron text-xs sm:text-sm font-black border-2 border-white shadow-lg z-20 hidden pointer-events-none">
+        PRESS [E] OR TAP TO OPEN CHEST ✨
+    </div>
+
+    <!-- ELIMINATION / STORM / POI FEED BANNER -->
+    <div id="eventBanner" class="fixed top-24 left-1/2 -translate-x-1/2 px-5 py-1.5 rounded-full br-panel font-orbitron text-xs sm:text-sm font-black text-amber-300 tracking-wider z-20 hidden pointer-events-none text-center">
+    </div>
+
+    <!-- GAMEPLAY HUD OVERLAY -->
+    <div id="hudOverlay" class="fixed inset-0 pointer-events-none z-20 hidden">
+        
+        <!-- TOP-LEFT: POI Location & Sound / Camera Hint -->
+        <div class="absolute top-3 left-3 sm:top-4 sm:left-4 flex items-center gap-2">
+            <div class="br-panel rounded-2xl px-3.5 py-2 flex items-center gap-2.5">
+                <span class="text-lg">🏝️</span>
+                <div>
+                    <div class="text-[10px] font-orbitron font-bold text-sky-300 tracking-widest uppercase">LOCATION</div>
+                    <div id="hudPoiName" class="font-orbitron text-xs sm:text-sm font-black text-white">LOOT LAKE</div>
+                </div>
+            </div>
+
+            <button id="muteBtn" class="pointer-events-auto br-btn br-panel rounded-2xl p-2.5 text-white hover:text-amber-300 cursor-pointer" title="Toggle Sound">
+                <svg id="soundOnIcon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/>
+                </svg>
+                <svg id="soundOffIcon" class="w-5 h-5 hidden text-rose-400" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/>
+                </svg>
+            </button>
+        </div>
+
+        <!-- TOP-RIGHT: Circular Mini-Map Radar + Alive, Eliminations & Storm Timer -->
+        <div class="absolute top-3 right-3 sm:top-4 sm:right-4 flex flex-col items-end gap-2">
+            <div class="br-panel rounded-full p-1.5 shadow-2xl relative">
+                <canvas id="minimapCanvas" width="136" height="136" class="rounded-full block"></canvas>
+                <div class="absolute bottom-1 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-slate-950/90 border border-white/25 font-orbitron text-[10px] font-black text-cyan-300">
+                    STORM <span id="hudStormTimer">0:45</span>
+                </div>
+            </div>
+
+            <div class="br-panel rounded-2xl px-3.5 py-2 flex items-center gap-3 text-center">
+                <div>
+                    <div class="text-[9px] font-orbitron font-bold text-slate-300 uppercase">ALIVE</div>
+                    <div id="hudAlive" class="font-orbitron text-base sm:text-lg font-black text-white">16</div>
+                </div>
+                <div class="h-6 w-px bg-slate-600"></div>
+                <div>
+                    <div class="text-[9px] font-orbitron font-bold text-amber-300 uppercase">ELIMS</div>
+                    <div id="hudElims" class="font-orbitron text-base sm:text-lg font-black text-amber-300">0</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM-LEFT: Shield Bar (100) + Health Bar (100) & Potion Progress -->
+        <div class="absolute bottom-3 left-3 sm:bottom-5 sm:left-5 w-52 sm:w-64 flex flex-col gap-1.5">
+            <!-- Shield Drink Progress Bar -->
+            <div id="drinkProgressWrap" class="hidden br-panel rounded-xl px-3 py-1.5 border-cyan-400">
+                <div class="text-[10px] font-orbitron font-black text-cyan-300 text-center mb-1">DRINKING MINI-SHIELD...</div>
+                <div class="w-full h-2 bg-slate-950 rounded-full overflow-hidden">
+                    <div id="drinkProgressBar" class="h-full bg-cyan-400" style="width: 0%;"></div>
+                </div>
+            </div>
+
+            <div class="br-panel rounded-2xl p-2.5 sm:p-3">
+                <!-- Blue Shield Bar -->
+                <div class="flex justify-between items-center text-xs font-orbitron font-black mb-1">
+                    <span class="text-cyan-300">🛡 SHIELD</span>
+                    <span id="hudShieldText" class="text-cyan-200">50</span>
+                </div>
+                <div class="w-full h-3 bg-slate-950/90 rounded-full overflow-hidden border border-cyan-400/50 mb-2">
+                    <div id="hudShieldBar" class="h-full bg-gradient-to-r from-blue-500 to-cyan-300 transition-all duration-150" style="width: 50%;"></div>
+                </div>
+
+                <!-- Green Health Bar -->
+                <div class="flex justify-between items-center text-xs font-orbitron font-black mb-1">
+                    <span class="text-emerald-300">✚ HEALTH</span>
+                    <span id="hudHealthText" class="text-emerald-200">100</span>
+                </div>
+                <div class="w-full h-3.5 bg-slate-950/90 rounded-full overflow-hidden border border-emerald-400/50">
+                    <div id="hudHealthBar" class="h-full bg-gradient-to-r from-emerald-600 to-lime-400 transition-all duration-150" style="width: 100%;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM-RIGHT: Materials Counter + Weapon Hotbar + Build Hotbar -->
+        <div class="absolute bottom-3 right-3 sm:bottom-5 sm:right-5 flex flex-col items-end gap-2">
+            
+            <!-- Wood / Brick / Metal Materials -->
+            <div class="br-panel rounded-2xl px-3 py-1.5 flex items-center gap-3 text-xs font-orbitron font-black">
+                <div class="flex items-center gap-1 text-amber-300" title="Wood">
+                    <span>🪵</span>
+                    <span id="matWood">120</span>
+                </div>
+                <div class="flex items-center gap-1 text-orange-400" title="Brick">
+                    <span>🧱</span>
+                    <span id="matBrick">60</span>
+                </div>
+                <div class="flex items-center gap-1 text-sky-300" title="Metal">
+                    <span>⚙️</span>
+                    <span id="matMetal">30</span>
+                </div>
+            </div>
+
+            <!-- Build Piece Quick-Select Row ([Z] Wall, [X] Ramp, [C] Floor) -->
+            <div class="flex items-center gap-1.5 pointer-events-auto">
+                <button id="buildWallBtn" class="br-btn br-panel rounded-xl px-2.5 py-1.5 flex flex-col items-center border-2 border-white/25 cursor-pointer" title="Build Wall [Z]">
+                    <span class="text-sm">🧱</span>
+                    <span class="font-orbitron text-[10px] font-black text-cyan-200">[Z] WALL</span>
+                </button>
+                <button id="buildRampBtn" class="br-btn br-panel rounded-xl px-2.5 py-1.5 flex flex-col items-center border-2 border-white/25 cursor-pointer" title="Build Ramp [X]">
+                    <span class="text-sm">📐</span>
+                    <span class="font-orbitron text-[10px] font-black text-cyan-200">[X] RAMP</span>
+                </button>
+                <button id="buildFloorBtn" class="br-btn br-panel rounded-xl px-2.5 py-1.5 flex flex-col items-center border-2 border-white/25 cursor-pointer" title="Build Floor [C]">
+                    <span class="text-sm">⬜</span>
+                    <span class="font-orbitron text-[10px] font-black text-cyan-200">[C] FLOOR</span>
+                </button>
+            </div>
+
+            <!-- 4-Slot Weapon & Item Hotbar ([1] Pickaxe, [2] AR, [3] Shotty, [4] Shield) -->
+            <div class="flex items-center gap-1.5 pointer-events-auto">
+                <button id="slot0" class="br-btn br-panel slot-active rounded-xl w-14 h-14 sm:w-16 sm:h-16 flex flex-col items-center justify-center border-2 border-white/30 cursor-pointer">
+                    <span class="text-lg sm:text-xl">⛏️</span>
+                    <span class="font-orbitron text-[9px] font-black text-white mt-0.5">[1] AXE</span>
+                </button>
+                <button id="slot1" class="br-btn br-panel rounded-xl w-14 h-14 sm:w-16 sm:h-16 flex flex-col items-center justify-center border-2 border-white/30 cursor-pointer">
+                    <span class="text-lg sm:text-xl">🔫</span>
+                    <span class="font-orbitron text-[9px] font-black text-sky-300 mt-0.5">[2] AR</span>
+                </button>
+                <button id="slot2" class="br-btn br-panel rounded-xl w-14 h-14 sm:w-16 sm:h-16 flex flex-col items-center justify-center border-2 border-white/30 cursor-pointer">
+                    <span class="text-lg sm:text-xl">💥</span>
+                    <span class="font-orbitron text-[9px] font-black text-amber-300 mt-0.5">[3] SHOTTY</span>
+                </button>
+                <button id="slot3" class="br-btn br-panel rounded-xl w-14 h-14 sm:w-16 sm:h-16 flex flex-col items-center justify-center border-2 border-white/30 relative cursor-pointer">
+                    <span class="text-lg sm:text-xl">🧪</span>
+                    <span class="font-orbitron text-[9px] font-black text-cyan-300 mt-0.5">[4] SHIELD</span>
+                    <span id="shieldPotionCount" class="absolute top-1 right-1.5 font-orbitron text-[10px] font-black text-white">2</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Fading Control Hint Banner -->
+        <div id="controlHintBanner" class="fixed bottom-48 left-1/2 -translate-x-1/2 br-panel rounded-2xl px-4 py-2 text-center text-xs sm:text-sm font-bold text-sky-100 transition-opacity duration-700">
+            <span class="text-amber-300">WASD:</span> Move &nbsp;•&nbsp;
+            <span class="text-cyan-300">Click/Drag or Q/E:</span> Look &nbsp;•&nbsp;
+            <span class="text-emerald-300">Left-Click / F:</span> Swing/Shoot &nbsp;•&nbsp;
+            <span class="text-fuchsia-300">Z / X / C:</span> Build Fort!
+        </div>
+
+        <!-- Mobile / Touch Quick Action Buttons (Visible on touch devices) -->
+        <div id="mobileActionPad" class="md:hidden fixed bottom-44 left-3 flex gap-2 pointer-events-auto">
+            <button id="mobJumpBtn" class="br-panel w-14 h-14 rounded-2xl font-orbitron text-xs font-black text-emerald-300 active:scale-90">JUMP</button>
+            <button id="mobFireBtn" class="br-panel w-16 h-14 rounded-2xl bg-amber-400/30 border-amber-300 font-orbitron text-xs font-black text-amber-300 active:scale-90">ACTION</button>
+            <button id="mobTurnL" class="br-panel w-12 h-14 rounded-2xl font-orbitron text-sm font-black text-white active:scale-90">↺</button>
+            <button id="mobTurnR" class="br-panel w-12 h-14 rounded-2xl font-orbitron text-sm font-black text-white active:scale-90">↻</button>
+        </div>
+    </div>
+
+    <!-- LOBBY / CHARACTER LOCKER OVERLAY (Live 3D Character & Island Vista Behind!) -->
+    <div id="lobbyOverlay" class="fixed inset-0 flex flex-col items-center justify-between p-4 sm:p-6 z-30 pointer-events-none">
+        
+        <!-- Top Title & Victory Stats -->
+        <div class="w-full max-w-3xl flex flex-col items-center text-center pointer-events-auto mt-1">
+            <div class="flex flex-wrap justify-center gap-3 mb-2">
+                <div class="br-panel px-4 py-1.5 rounded-full flex items-center gap-2">
+                    <span>👑</span>
+                    <span class="text-xs font-bold uppercase text-amber-200">Victory Royales:</span>
+                    <span id="lobbyWins" class="font-orbitron text-sm font-black text-amber-300">0</span>
+                </div>
+                <div class="br-panel px-4 py-1.5 rounded-full flex items-center gap-2">
+                    <span>⭐</span>
+                    <span class="text-xs font-bold uppercase text-cyan-200">Victory Stars:</span>
+                    <span id="lobbyStars" class="font-orbitron text-sm font-black text-cyan-300">0</span>
+                </div>
+            </div>
+
+            <div class="logo-float">
+                <div class="inline-block px-3 py-0.5 rounded-full bg-slate-950/80 border border-amber-300/50 text-amber-300 font-orbitron text-[11px] font-bold tracking-widest mb-1">
+                    3D ISLAND BATTLE & FORT BUILDER
+                </div>
+                <h1 class="font-orbitron text-3xl sm:text-5xl md:text-6xl font-black text-white drop-shadow-[0_5px_0_rgba(15,23,42,0.9)] leading-tight">
+                    BUILD ROYALE <span class="text-amber-300">3D</span><br>
+                    <span class="text-xl sm:text-3xl text-cyan-300">ISLAND CLASH</span>
+                </h1>
+            </div>
+        </div>
+
+        <!-- Bottom Character Locker & Ready Up Button -->
+        <div class="w-full max-w-3xl br-panel rounded-3xl p-4 sm:p-5 pointer-events-auto mb-1 sm:mb-2">
+            <div class="text-xs font-orbitron font-bold uppercase tracking-widest text-center text-sky-200 mb-2.5">
+                CHARACTER LOCKER — CHOOSE YOUR OUTFIT
+            </div>
+
+            <div id="lockerGrid" class="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4">
+                <!-- Populated dynamically via JS -->
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-center gap-3">
+                <button id="readyUpBtn" class="br-btn play-glow w-full py-3.5 px-8 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-orange-500 text-slate-950 font-orbitron text-xl sm:text-2xl font-black tracking-wider border-2 border-white cursor-pointer">
+                    READY UP — DROP IN! ▶
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- VICTORY ROYALE / MATCH SUMMARY MODAL -->
+    <div id="matchEndModal" class="fixed inset-0 bg-slate-950/65 backdrop-blur-sm flex items-center justify-center p-4 z-40 hidden">
+        <div class="max-w-md w-full br-panel rounded-3xl p-6 sm:p-8 text-center border-2 border-amber-300">
+            <div id="endSubtitle" class="text-xs font-orbitron font-bold tracking-widest text-cyan-300 uppercase mb-1">
+                BEAMED UP TO LOBBY!
+            </div>
+            <h2 id="endTitle" class="font-orbitron text-3xl sm:text-4xl font-black text-white mb-3">
+                #2 PLACE!
+            </h2>
+            
+            <div id="victoryBanner" class="hidden mb-4 py-2 px-4 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 text-slate-950 font-orbitron text-sm font-black tracking-wider animate-bounce">
+                👑 #1 VICTORY ROYALE! 👑
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 mb-6">
+                <div class="bg-slate-950/75 rounded-2xl p-3 border border-white/15">
+                    <div class="text-xs text-amber-200 font-bold uppercase">ELIMINATIONS</div>
+                    <div id="endElims" class="font-orbitron text-2xl font-black text-amber-300">0</div>
+                </div>
+                <div class="bg-slate-950/75 rounded-2xl p-3 border border-white/15">
+                    <div class="text-xs text-cyan-200 font-bold uppercase">FORTS BUILT</div>
+                    <div id="endBuilt" class="font-orbitron text-2xl font-black text-cyan-300">0</div>
+                </div>
+                <div class="bg-slate-950/75 rounded-2xl p-3 border border-white/15">
+                    <div class="text-xs text-emerald-200 font-bold uppercase">MATS GATHERED</div>
+                    <div id="endMats" class="font-orbitron text-xl font-black text-emerald-300">0</div>
+                </div>
+                <div class="bg-slate-950/75 rounded-2xl p-3 border border-white/15">
+                    <div class="text-xs text-fuchsia-200 font-bold uppercase">STARS EARNED</div>
+                    <div id="endStars" class="font-orbitron text-xl font-black text-fuchsia-300">+0 ⭐</div>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-3">
+                <button id="playAgainBtn" class="br-btn play-glow flex-1 py-4 px-6 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-orbitron text-lg font-black border-2 border-white cursor-pointer">
+                    PLAY AGAIN ↻
+                </button>
+                <button id="backToLockerBtn" class="br-btn py-4 px-5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-orbitron text-sm font-bold border border-white/30 cursor-pointer">
+                    LOCKER
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fallback Notice if Primary CDN is Slow -->
+    <div id="fallbackNotice" class="fixed inset-0 bg-slate-900 flex items-center justify-center p-6 z-50 hidden">
+        <div class="max-w-md br-panel rounded-3xl p-6 text-center">
+            <h2 class="font-orbitron text-xl font-black text-amber-300 mb-2">Loading 3D Battle Island...</h2>
+            <p class="text-sm text-sky-100">Connecting to backup Three.js server...</p>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * BUILD ROYALE 3D: ISLAND CLASH
+         * Complete 3D third-person Battle Royale & Fort-Building game using Three.js r128.
+         * Features:
+         * - 5 Unlockable 3D Characters in a live tropical island lobby
+         * - Walkable 3D Fort Building (Walls, Ramps/Stairs, Floors) with glowing cyan blueprint previews
+         * - Pickaxe harvesting (Wood, Brick, Metal), Paint-Blaster AR, Boom-Shotty, and Mini-Shield Potions
+         * - Named POIs (Tilted Towers, Loot Lake, Pleasant Park, Dusty Depot), Golden Loot Chests & Supply Drops
+         * - Shrinking translucent Storm Wall + 15 AI Island Rivals who build cover and battle!
+         */
+
+        // ==========================================
+        // 0. RELIABLE THREE.JS CDN FALLBACK LOADER
+        // ==========================================
+        function ensureThreeLoaded(callback) {
+            if (typeof window.THREE !== 'undefined') {
+                callback();
+                return;
+            }
+            document.getElementById('fallbackNotice').classList.remove('hidden');
+            const script = document.createElement('script');
+            script.src = 'https://unpkg.com/three@0.128.0/build/three.min.js';
+            script.onload = () => {
+                document.getElementById('fallbackNotice').classList.add('hidden');
+                callback();
+            };
+            document.head.appendChild(script);
+        }
+
+        // ==========================================
+        // 1. WEB AUDIO API SYNTHESIZER SFX
+        // ==========================================
+        class RoyaleAudio {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            toggleMute() {
+                this.muted = !this.muted;
+                return this.muted;
+            }
+
+            playPickaxeHit(matType = 'wood') {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = matType === 'metal' ? 'triangle' : 'square';
+                const startF = matType === 'metal' ? 680 : (matType === 'brick' ? 320 : 210);
+                osc.frequency.setValueAtTime(startF, now);
+                osc.frequency.exponentialRampToValueAtTime(85, now + 0.12);
+                gain.gain.setValueAtTime(0.16, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.13);
+            }
+
+            playBlasterShot(isShotgun = false) {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = isShotgun ? 'sawtooth' : 'triangle';
+                osc.frequency.setValueAtTime(isShotgun ? 340 : 760, now);
+                osc.frequency.exponentialRampToValueAtTime(isShotgun ? 65 : 190, now + (isShotgun ? 0.18 : 0.09));
+                gain.gain.setValueAtTime(isShotgun ? 0.2 : 0.12, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + (isShotgun ? 0.19 : 0.1));
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + (isShotgun ? 0.19 : 0.1));
+            }
+
+            playBuildThud() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(190, now);
+                osc.frequency.exponentialRampToValueAtTime(75, now + 0.14);
+                gain.gain.setValueAtTime(0.22, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.15);
+            }
+
+            playChestChime() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(f, now + idx * 0.05);
+                    gain.gain.setValueAtTime(0.14, now + idx * 0.05);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.05 + 0.22);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + idx * 0.05);
+                    osc.stop(now + idx * 0.05 + 0.22);
+                });
+            }
+
+            playShieldGulp() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(280, now);
+                osc.frequency.exponentialRampToValueAtTime(620, now + 0.25);
+                gain.gain.setValueAtTime(0.16, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.26);
+            }
+
+            playEliminationBeam() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(360, now);
+                osc.frequency.exponentialRampToValueAtTime(1180, now + 0.35);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.36);
+            }
+
+            playVictoryFanfare() {
+                if (this.muted || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
+                notes.forEach((f, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(f, now + i * 0.11);
+                    gain.gain.setValueAtTime(0.18, now + i * 0.11);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.35);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now + i * 0.11);
+                    osc.stop(now + i * 0.11 + 0.35);
+                });
+            }
+        }
+
+        const sfx = new RoyaleAudio();
+
+        // ==========================================
+        // 2. CHARACTER LOCKER & PERSISTENT STATS
+        // ==========================================
+        const LOCKER_OUTFITS = [
+            { id: 'ranger', name: 'Sky Ranger', cost: 0, icon: '🎧', body: 0x0284c7, head: 0xfde68a, accent: 0x38bdf8 },
+            { id: 'llama', name: 'Llama Knight', cost: 0, icon: '🦙', body: 0x7e22ce, head: 0xc084fc, accent: 0xfacc15 },
+            { id: 'peely', name: 'Peely Agent', cost: 0, icon: '🍌', body: 0xfacc15, head: 0xfef08a, accent: 0x1e293b },
+            { id: 'cuddle', name: 'Cuddle Bear', cost: 0, icon: '🧸', body: 0xf472b6, head: 0xf9a8d4, accent: 0xffffff },
+            { id: 'omega', name: 'Cyber Omega', cost: 100, icon: '⚡', body: 0x0f172a, head: 0x1e293b, accent: 0x22d3ee }
+        ];
+
+        const RIVAL_NAMES = [
+            'BuildKing_99', 'LlamaLegend', 'TurboBuilder', 'PeelyFan', 'SkyHopper',
+            'FortMaster', 'PixelKnight', 'StormRunner', 'RampGod_YT', 'VictoryKid',
+            'BriteBomber', 'DriftRider', 'StarScout', 'ChugJugPro', 'RocketKid'
+        ];
+
+        let saveData = {
+            wins: 0,
+            stars: 0,
+            unlockedSkins: ['ranger', 'llama', 'peely', 'cuddle'],
+            selectedSkin: 'ranger'
+        };
+
+        function loadSaveData() {
+            try {
+                const raw = localStorage.getItem('buildRoyale3D_v1');
+                if (raw) saveData = { ...saveData, ...JSON.parse(raw) };
+            } catch (e) {
+                // Fallback to default memory state
+            }
+        }
+
+        function persistSaveData() {
+            try {
+                localStorage.setItem('buildRoyale3D_v1', JSON.stringify(saveData));
+            } catch (e) {
+                // Ignore storage restrictions
+            }
+        }
+
+        loadSaveData();
+
+        // ==========================================
+        // 3. MAIN 3D ENGINE & WORLD INITIALIZATION
+        // ==========================================
+        function bootBuildRoyale() {
+            const container = document.getElementById('threeContainer');
+
+            // Sunny Tropical Sky & Atmospheric Fog
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x38bdf8);
+            scene.fog = new THREE.Fog(0x7dd3fc, 65, 220);
+
+            const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 320);
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            // Bright Hemisphere + Warm Directional Sunlight
+            const hemiLight = new THREE.HemisphereLight(0xffffff, 0x22c55e, 0.85);
+            hemiLight.position.set(0, 60, 0);
+            scene.add(hemiLight);
+
+            const sunLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
+            sunLight.position.set(45, 85, 35);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 5;
+            sunLight.shadow.camera.far = 210;
+            const shadowBound = 95;
+            sunLight.shadow.camera.left = -shadowBound;
+            sunLight.shadow.camera.right = shadowBound;
+            sunLight.shadow.camera.top = shadowBound;
+            sunLight.shadow.camera.bottom = -shadowBound;
+            scene.add(sunLight);
+
+            // Helper to build shadow-casting 3D boxes
+            function makeBox(w, h, d, colorHex, emissiveHex = 0x000000) {
+                const geo = new THREE.BoxGeometry(w, h, d);
+                const mat = new THREE.MeshLambertMaterial({ color: colorHex, emissive: emissiveHex });
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                return mesh;
+            }
+
+            // ==========================================
+            // 4. 3D STYLIZED CHARACTER BUILDER
+            // ==========================================
+            function createCharacterRig(skinId) {
+                const outfit = LOCKER_OUTFITS.find(o => o.id === skinId) || LOCKER_OUTFITS[0];
+                const group = new THREE.Group();
+
+                // Torso
+                const torso = makeBox(1.0, 1.05, 0.65, outfit.body);
+                torso.position.y = 1.15;
+                group.add(torso);
+
+                // Head
+                const head = makeBox(0.95, 0.95, 0.95, outfit.head);
+                head.position.y = 2.18;
+                group.add(head);
+
+                // Eyes
+                const eyeL = makeBox(0.16, 0.2, 0.08, 0x0f172a);
+                eyeL.position.set(-0.22, 2.22, -0.48);
+                const eyeR = makeBox(0.16, 0.2, 0.08, 0x0f172a);
+                eyeR.position.set(0.22, 2.22, -0.48);
+                group.add(eyeL, eyeR);
+
+                // Arms & Legs
+                const leftArm = makeBox(0.3, 0.85, 0.3, outfit.body);
+                leftArm.position.set(-0.68, 1.18, 0);
+                const rightArm = makeBox(0.3, 0.85, 0.3, outfit.body);
+                rightArm.position.set(0.68, 1.18, 0);
+
+                const leftLeg = makeBox(0.36, 0.68, 0.38, 0x1e293b);
+                leftLeg.position.set(-0.26, 0.34, 0);
+                const rightLeg = makeBox(0.36, 0.68, 0.38, 0x1e293b);
+                rightLeg.position.set(0.26, 0.34, 0);
+                group.add(leftArm, rightArm, leftLeg, rightLeg);
+
+                // Outfit-Specific Signature Headgear & Back Bling
+                if (skinId === 'ranger') {
+                    // Headphones & Cyan Tactical Visor
+                    const band = makeBox(1.12, 0.16, 0.24, outfit.accent);
+                    band.position.set(0, 2.7, 0);
+                    const earL = makeBox(0.18, 0.42, 0.36, outfit.accent);
+                    earL.position.set(-0.54, 2.22, 0);
+                    const earR = makeBox(0.18, 0.42, 0.36, outfit.accent);
+                    earR.position.set(0.54, 2.22, 0);
+                    group.add(band, earL, earR);
+                } else if (skinId === 'llama') {
+                    // Cute Llama Crest Ears & Golden Crown Trim
+                    const earL = makeBox(0.22, 0.55, 0.22, outfit.accent);
+                    earL.position.set(-0.28, 2.88, 0);
+                    const earR = makeBox(0.22, 0.55, 0.22, outfit.accent);
+                    earR.position.set(0.28, 2.88, 0);
+                    const snout = makeBox(0.46, 0.35, 0.35, 0xfef08a);
+                    snout.position.set(0, 2.02, -0.56);
+                    group.add(earL, earR, snout);
+                } else if (skinId === 'peely') {
+                    // Tall Banana Peel Crown & Cool Shades
+                    const peelTop = makeBox(0.75, 0.65, 0.75, outfit.body);
+                    peelTop.position.set(0, 2.9, 0);
+                    const stem = makeBox(0.24, 0.3, 0.24, 0x78350f);
+                    stem.position.set(0, 3.35, 0);
+                    const shades = makeBox(0.88, 0.26, 0.12, 0x0f172a);
+                    shades.position.set(0, 2.24, -0.5);
+                    group.add(peelTop, stem, shades);
+                } else if (skinId === 'cuddle') {
+                    // Fuzzy Pink Bear Ears & Cute Bow
+                    const earL = makeBox(0.32, 0.32, 0.22, outfit.body);
+                    earL.position.set(-0.4, 2.75, 0);
+                    const earR = makeBox(0.32, 0.32, 0.22, outfit.body);
+                    earR.position.set(0.4, 2.75, 0);
+                    const bow = makeBox(0.52, 0.24, 0.14, 0x0f172a);
+                    bow.position.set(0, 1.56, -0.36);
+                    group.add(earL, earR, bow);
+                } else if (skinId === 'omega') {
+                    // Neon Cyan Armored Visor & Shoulder Pads
+                    const visor = makeBox(0.86, 0.26, 0.14, 0x22d3ee, 0x0891b2);
+                    visor.position.set(0, 2.22, -0.5);
+                    const padL = makeBox(0.45, 0.32, 0.55, 0x22d3ee, 0x0891b2);
+                    padL.position.set(-0.74, 1.62, 0);
+                    const padR = makeBox(0.45, 0.32, 0.55, 0x22d3ee, 0x0891b2);
+                    padR.position.set(0.74, 1.62, 0);
+                    group.add(visor, padL, padR);
+                }
+
+                // Held Item Pivot in Right Hand (Pickaxe or Blaster)
+                const handPivot = new THREE.Group();
+                handPivot.position.set(0.72, 1.05, -0.2);
+
+                // Pickaxe Mesh
+                const pickaxeGroup = new THREE.Group();
+                const handle = makeBox(0.12, 1.4, 0.12, 0x92400e);
+                handle.position.set(0, 0.35, -0.35);
+                handle.rotation.x = Math.PI / 3;
+                const blade = makeBox(0.95, 0.18, 0.22, 0x38bdf8, 0x0284c7);
+                blade.position.set(0, 0.85, -0.85);
+                blade.rotation.x = Math.PI / 3;
+                pickaxeGroup.add(handle, blade);
+
+                // Blaster Mesh
+                const blasterGroup = new THREE.Group();
+                const barrel = makeBox(0.22, 0.28, 1.05, 0xfacc15);
+                barrel.position.set(0, 0, -0.55);
+                const grip = makeBox(0.18, 0.35, 0.22, 0x1e293b);
+                grip.position.set(0, -0.2, -0.2);
+                blasterGroup.add(barrel, grip);
+                blasterGroup.visible = false;
+
+                handPivot.add(pickaxeGroup, blasterGroup);
+                group.add(handPivot);
+
+                return {
+                    mesh: group,
+                    leftArm,
+                    rightArm,
+                    leftLeg,
+                    rightLeg,
+                    handPivot,
+                    pickaxeGroup,
+                    blasterGroup
+                };
+            }
+
+            // ==========================================
+            // 5. 3D ISLAND MAP, POIS & HARVESTABLES
+            // ==========================================
+            const ISLAND_HALF = 115; // 230x230 sunny island
+            const POIS = [
+                { name: 'TILTED TOWERS', x: -48, z: -42 },
+                { name: 'LOOT LAKE', x: 0, z: 0 },
+                { name: 'PLEASANT PARK', x: 52, z: -45 },
+                { name: 'DUSTY DEPOT', x: 42, z: 48 },
+                { name: 'SUNNY SHORES', x: -45, z: 48 }
+            ];
+
+            let harvestNodes = []; // Trees, Boulders, Crates
+            let worldStructures = []; // Solid buildings + player/AI built walls, ramps, floors
+            let lootChests = [];
+            let supplyDrops = [];
+            let projectiles = [];
+            let particles = [];
+
+            function buildIslandEnvironment() {
+                // Shimmering Surrounding Ocean Water
+                const waterGeo = new THREE.PlaneGeometry(750, 750);
+                waterGeo.rotateX(-Math.PI / 2);
+                const waterMat = new THREE.MeshLambertMaterial({ color: 0x0284c7 });
+                const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+                waterMesh.position.y = -1.2;
+                scene.add(waterMesh);
+
+                // Sandy Beach Perimeter
+                const beachMesh = makeBox(ISLAND_HALF * 2 + 16, 1.2, ISLAND_HALF * 2 + 16, 0xfde68a);
+                beachMesh.position.y = -0.75;
+                scene.add(beachMesh);
+
+                // Lush Green Grass Island Terrain
+                const grassMesh = makeBox(ISLAND_HALF * 2, 1.0, ISLAND_HALF * 2, 0x4ade80);
+                grassMesh.position.y = -0.5;
+                scene.add(grassMesh);
+
+                // Central Loot Lake Turquoise Lagoon + Center Dock Island
+                const lakeMesh = new THREE.Mesh(
+                    new THREE.CylinderGeometry(24, 24, 0.25, 28),
+                    new THREE.MeshLambertMaterial({ color: 0x22d3ee })
+                );
+                lakeMesh.position.set(0, 0.05, 0);
+                lakeMesh.receiveShadow = true;
+                scene.add(lakeMesh);
+
+                const centerDock = makeBox(11, 0.6, 11, 0xd97706);
+                centerDock.position.set(0, 0.3, 0);
+                scene.add(centerDock);
+                worldStructures.push({
+                    type: 'floor',
+                    x: 0, y: 0.6, z: 0,
+                    w: 11, h: 0.6, d: 11,
+                    yaw: 0,
+                    mesh: centerDock,
+                    hp: 9999
+                });
+
+                // POI 1: TILTED TOWERS (-48, -42) - 3 Colorful Multi-Story Towers with Walkable Ramps
+                const towerSpecs = [
+                    { x: -56, z: -48, h: 10.5, col: 0xf43f5e },
+                    { x: -40, z: -46, h: 14.0, col: 0x3b82f6 },
+                    { x: -48, z: -30, h: 7.0, col: 0xf59e0b }
+                ];
+                towerSpecs.forEach(t => {
+                    const bMesh = makeBox(10, t.h, 10, t.col);
+                    bMesh.position.set(t.x, t.h / 2, t.z);
+                    scene.add(bMesh);
+                    worldStructures.push({
+                        type: 'solid',
+                        x: t.x, y: t.h, z: t.z,
+                        w: 10, h: t.h, d: 10,
+                        yaw: 0,
+                        mesh: bMesh,
+                        hp: 9999
+                    });
+                });
+
+                // POI 2: PLEASANT PARK (52, -45) - Soccer Pitch + Goalposts
+                const pitch = makeBox(24, 0.16, 16, 0x16a34a);
+                pitch.position.set(52, 0.08, -45);
+                scene.add(pitch);
+                [-11.5, 11.5].forEach(gx => {
+                    const goal = makeBox(1.5, 3.2, 5.5, 0xffffff);
+                    goal.position.set(52 + gx, 1.6, -45);
+                    scene.add(goal);
+                });
+
+                // POI 3: DUSTY DEPOT (42, 48) - Three Colorful Warehouses
+                const depotColors = [0xef4444, 0x94a3b8, 0x3b82f6];
+                depotColors.forEach((col, idx) => {
+                    const wx = 32 + idx * 10;
+                    const wz = 48;
+                    const wh = makeBox(7.5, 5.5, 13, col);
+                    wh.position.set(wx, 2.75, wz);
+                    scene.add(wh);
+                    worldStructures.push({
+                        type: 'solid',
+                        x: wx, y: 5.5, z: wz,
+                        w: 7.5, h: 5.5, d: 13,
+                        yaw: 0,
+                        mesh: wh,
+                        hp: 9999
+                    });
+                });
+            }
+
+            // Populate Harvestable Trees, Boulders & Metal Crates
+            function populateHarvestables() {
+                harvestNodes.forEach(n => scene.remove(n.mesh));
+                harvestNodes = [];
+
+                // 55 Colorful Trees (Wood)
+                for (let i = 0; i < 55; i++) {
+                    const x = (Math.random() - 0.5) * (ISLAND_HALF * 1.82);
+                    const z = (Math.random() - 0.5) * (ISLAND_HALF * 1.82);
+                    if (Math.hypot(x, z) < 26) continue; // Keep Loot Lake open
+
+                    const tree = new THREE.Group();
+                    const trunk = makeBox(1.1, 3.2, 1.1, 0x92400e);
+                    trunk.position.y = 1.6;
+                    const leaves1 = makeBox(3.8, 2.8, 3.8, i % 3 === 0 ? 0x22c55e : 0x16a34a);
+                    leaves1.position.y = 4.2;
+                    const leaves2 = makeBox(2.4, 2.0, 2.4, 0x4ade80);
+                    leaves2.position.y = 6.2;
+                    tree.add(trunk, leaves1, leaves2);
+                    tree.position.set(x, 0, z);
+                    scene.add(tree);
+
+                    harvestNodes.push({
+                        mesh: tree,
+                        x, z,
+                        radius: 1.8,
+                        matType: 'wood',
+                        hp: 75,
+                        yieldAmount: 25
+                    });
+                }
+
+                // 28 Stone Boulders (Brick)
+                for (let i = 0; i < 28; i++) {
+                    const x = (Math.random() - 0.5) * (ISLAND_HALF * 1.8);
+                    const z = (Math.random() - 0.5) * (ISLAND_HALF * 1.8);
+                    if (Math.hypot(x, z) < 26) continue;
+
+                    const rock = makeBox(2.8, 2.0, 2.6, 0x94a3b8);
+                    rock.position.set(x, 1.0, z);
+                    rock.rotation.y = Math.random() * Math.PI;
+                    scene.add(rock);
+
+                    harvestNodes.push({
+                        mesh: rock,
+                        x, z,
+                        radius: 1.9,
+                        matType: 'brick',
+                        hp: 90,
+                        yieldAmount: 25
+                    });
+                }
+
+                // 18 Supply Containers (Metal)
+                for (let i = 0; i < 18; i++) {
+                    const x = (Math.random() - 0.5) * (ISLAND_HALF * 1.75);
+                    const z = (Math.random() - 0.5) * (ISLAND_HALF * 1.75);
+                    if (Math.hypot(x, z) < 26) continue;
+
+                    const crate = makeBox(2.4, 2.2, 2.4, 0x38bdf8);
+                    crate.position.set(x, 1.1, z);
+                    scene.add(crate);
+
+                    harvestNodes.push({
+                        mesh: crate,
+                        x, z,
+                        radius: 1.8,
+                        matType: 'metal',
+                        hp: 100,
+                        yieldAmount: 25
+                    });
+                }
+            }
+
+            // Populate Glowing Golden Loot Chests
+            function populateLootChests() {
+                lootChests.forEach(c => scene.remove(c.mesh));
+                lootChests = [];
+
+                const chestLocations = [
+                    { x: 0, z: 0 }, // Center of Loot Lake dock!
+                    { x: -48, z: -38 }, // Tilted Towers
+                    { x: 52, z: -45 }, // Pleasant Park center field
+                    { x: 42, z: 48 }, // Dusty Depot
+                    { x: -45, z: 48 }, // Sunny Shores
+                    { x: -24, z: -65 },
+                    { x: 68, z: 12 },
+                    { x: -72, z: -8 },
+                    { x: 15, z: 75 },
+                    { x: -12, z: -18 }
+                ];
+
+                chestLocations.forEach(loc => {
+                    const group = new THREE.Group();
+                    const base = makeBox(1.8, 1.0, 1.2, 0xf59e0b, 0x92400e);
+                    base.position.y = 0.5;
+                    const lid = makeBox(1.9, 0.45, 1.3, 0xfef08a, 0xd97706);
+                    lid.position.y = 1.2;
+                    group.add(base, lid);
+                    group.position.set(loc.x, 0, loc.z);
+                    scene.add(group);
+
+                    lootChests.push({
+                        mesh: group,
+                        x: loc.x,
+                        z: loc.z,
+                        opened: false
+                    });
+                });
+            }
+
+            buildIslandEnvironment();
+
+            // ==========================================
+            // 6. SHRINKING STORM CYLINDER WALL
+            // ==========================================
+            const stormGeo = new THREE.CylinderGeometry(1, 1, 80, 48, 1, true);
+            const stormMat = new THREE.MeshBasicMaterial({
+                color: 0xa855f7,
+                transparent: true,
+                opacity: 0.28,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            const stormWallMesh = new THREE.Mesh(stormGeo, stormMat);
+            stormWallMesh.position.y = 35;
+            scene.add(stormWallMesh);
+
+            const stormState = {
+                x: 0,
+                z: 0,
+                radius: 155,
+                targetX: 0,
+                targetZ: 0,
+                targetRadius: 85,
+                phaseTimer: 35,
+                phase: 1
+            };
+
+            function resetStorm() {
+                stormState.x = 0;
+                stormState.z = 0;
+                stormState.radius = 155;
+                stormState.targetX = (Math.random() - 0.5) * 45;
+                stormState.targetZ = (Math.random() - 0.5) * 45;
+                stormState.targetRadius = 75;
+                stormState.phaseTimer = 35;
+                stormState.phase = 1;
+                updateStormMesh();
+            }
+
+            function updateStormMesh() {
+                stormWallMesh.position.set(stormState.x, 35, stormState.z);
+                stormWallMesh.scale.set(stormState.radius, 1, stormState.radius);
+            }
+
+            // ==========================================
+            // 7. FORT-BUILDING SYSTEM (BLUEPRINT + SOLID STRUCTURES)
+            // ==========================================
+            const GRID_SIZE = 4.0;
+            const WALL_HEIGHT = 3.5;
+
+            let buildMode = false;
+            let selectedBuildPiece = 'wall'; // 'wall', 'ramp', 'floor'
+            let playerBuiltStructures = [];
+
+            // Glowing Cyan Blueprint Hologram
+            const blueprintGroup = new THREE.Group();
+            const bpMat = new THREE.MeshBasicMaterial({
+                color: 0x22d3ee,
+                transparent: true,
+                opacity: 0.45,
+                wireframe: false
+            });
+            const bpWallMesh = new THREE.Mesh(new THREE.BoxGeometry(GRID_SIZE, WALL_HEIGHT, 0.35), bpMat);
+            const bpFloorMesh = new THREE.Mesh(new THREE.BoxGeometry(GRID_SIZE, 0.3, GRID_SIZE), bpMat);
+            const bpRampMesh = new THREE.Mesh(new THREE.BoxGeometry(GRID_SIZE, 0.3, 5.31), bpMat);
+            bpRampMesh.rotation.x = Math.atan2(WALL_HEIGHT, GRID_SIZE);
+
+            blueprintGroup.add(bpWallMesh, bpFloorMesh, bpRampMesh);
+            blueprintGroup.visible = false;
+            scene.add(blueprintGroup);
+
+            function getSnappedBuildTransform(entityX, entityY, entityZ, entityYaw) {
+                const forwardDist = 3.4;
+                const rawX = entityX - Math.sin(entityYaw) * forwardDist;
+                const rawZ = entityZ - Math.cos(entityYaw) * forwardDist;
+
+                const gx = Math.round(rawX / GRID_SIZE) * GRID_SIZE;
+                const gz = Math.round(rawZ / GRID_SIZE) * GRID_SIZE;
+                const gy = Math.floor((entityY + 0.4) / WALL_HEIGHT) * WALL_HEIGHT;
+
+                // Snap rotation to nearest 90-degree cardinal direction
+                const cardinalYaw = Math.round(entityYaw / (Math.PI / 2)) * (Math.PI / 2);
+                return { gx, gy, gz, cardinalYaw };
+            }
+
+            function placeStructure(owner, pieceType, gx, gy, gz, cardinalYaw, matType = 'wood') {
+                const matColors = {
+                    wood: 0xd97706,
+                    brick: 0xea580c,
+                    metal: 0x38bdf8
+                };
+                const color = matColors[matType] || 0xd97706;
+
+                let mesh;
+                if (pieceType === 'wall') {
+                    mesh = makeBox(GRID_SIZE, WALL_HEIGHT, 0.35, color);
+                    mesh.position.set(gx, gy + WALL_HEIGHT / 2, gz);
+                    mesh.rotation.y = cardinalYaw;
+                } else if (pieceType === 'floor') {
+                    mesh = makeBox(GRID_SIZE, 0.3, GRID_SIZE, color);
+                    mesh.position.set(gx, gy + 0.15, gz);
+                    mesh.rotation.y = cardinalYaw;
+                } else if (pieceType === 'ramp') {
+                    const slopeLen = Math.hypot(GRID_SIZE, WALL_HEIGHT);
+                    mesh = makeBox(GRID_SIZE, 0.3, slopeLen, color);
+                    mesh.position.set(gx, gy + WALL_HEIGHT / 2, gz);
+                    mesh.rotation.order = 'YXZ';
+                    mesh.rotation.y = cardinalYaw;
+                    mesh.rotation.x = Math.atan2(WALL_HEIGHT, GRID_SIZE);
+                }
+
+                scene.add(mesh);
+
+                const structObj = {
+                    type: pieceType,
+                    x: gx,
+                    y: gy,
+                    z: gz,
+                    w: GRID_SIZE,
+                    h: WALL_HEIGHT,
+                    d: GRID_SIZE,
+                    yaw: cardinalYaw,
+                    mesh,
+                    hp: matType === 'metal' ? 240 : (matType === 'brick' ? 180 : 120)
+                };
+
+                worldStructures.push(structObj);
+                playerBuiltStructures.push(structObj);
+                return structObj;
+            }
+
+            // ==========================================
+            // 8. PLAYER & AI RIVAL STATE
+            // ==========================================
+            let gameState = 'LOBBY'; // 'LOBBY', 'PLAYING', 'ENDED'
+            let lastTime = 0;
+
+            let player = null;
+            let rivals = [];
+            let matchStats = {
+                elims: 0,
+                built: 0,
+                matsGathered: 0,
+                starsEarned: 0
+            };
+
+            function createPlayerEntity() {
+                if (player && player.rig) scene.remove(player.rig.mesh);
+                const rig = createCharacterRig(saveData.selectedSkin);
+                rig.mesh.position.set(0, 0.6, 4);
+                scene.add(rig.mesh);
+
+                player = {
+                    rig,
+                    x: 0,
+                    y: 0.6,
+                    z: 4,
+                    vy: 0,
+                    grounded: true,
+                    yaw: 0,
+                    pitch: 0.25,
+                    hp: 100,
+                    shield: 50,
+                    mats: { wood: 120, brick: 60, metal: 30 },
+                    activeSlot: 0, // 0: Pickaxe, 1: AR, 2: Shotty, 3: Mini-Shield
+                    shieldPotions: 2,
+                    swingTimer: 0,
+                    fireCooldown: 0,
+                    drinkTimer: 0,
+                    runCycle: 0
+                };
+            }
+
+            function spawnRivals() {
+                rivals.forEach(r => scene.remove(r.rig.mesh));
+                rivals = [];
+
+                for (let i = 0; i < 15; i++) {
+                    const outfit = LOCKER_OUTFITS[i % LOCKER_OUTFITS.length];
+                    const rig = createCharacterRig(outfit.id);
+                    const angle = (i / 15) * Math.PI * 2;
+                    const dist = 35 + Math.random() * 65;
+                    const rx = Math.cos(angle) * dist;
+                    const rz = Math.sin(angle) * dist;
+                    rig.mesh.position.set(rx, 0, rz);
+                    rig.pickaxeGroup.visible = false;
+                    rig.blasterGroup.visible = true;
+                    scene.add(rig.mesh);
+
+                    rivals.push({
+                        name: RIVAL_NAMES[i % RIVAL_NAMES.length],
+                        rig,
+                        x: rx,
+                        y: 0,
+                        z: rz,
+                        vy: 0,
+                        yaw: Math.random() * Math.PI * 2,
+                        hp: 100,
+                        shield: 50,
+                        alive: true,
+                        fireCooldown: 0.6 + Math.random() * 1.2,
+                        aiMoveTimer: 0,
+                        aiTargetX: rx,
+                        aiTargetZ: rz,
+                        buildCooldown: 0,
+                        runCycle: Math.random() * 6
+                    });
+                }
+            }
+
+            // ==========================================
+            // 9. CONTROLS (POINTER LOCK + DRAG + KEYS + TOUCH)
+            // ==========================================
+            const keys = {};
+            let isDraggingLook = false;
+            let lastDragX = 0;
+            let lastDragY = 0;
+            let hintFaded = false;
+
+            function fadeControlHint() {
+                if (!hintFaded) {
+                    hintFaded = true;
+                    const banner = document.getElementById('controlHintBanner');
+                    banner.style.opacity = '0';
+                }
+            }
+
+            window.addEventListener('keydown', e => {
+                keys[e.code] = true;
+                if (gameState !== 'PLAYING') return;
+                fadeControlHint();
+
+                if (e.code === 'Digit1') selectWeaponSlot(0);
+                else if (e.code === 'Digit2') selectWeaponSlot(1);
+                else if (e.code === 'Digit3') selectWeaponSlot(2);
+                else if (e.code === 'Digit4') selectWeaponSlot(3);
+                else if (e.code === 'KeyZ') handleBuildKey('wall');
+                else if (e.code === 'KeyX') handleBuildKey('ramp');
+                else if (e.code === 'KeyC') handleBuildKey('floor');
+                else if (e.code === 'KeyB') toggleBuildMode();
+                else if (e.code === 'KeyE') tryOpenNearbyChest();
+                else if (e.code === 'KeyF') performPrimaryAction();
+                else if (e.code === 'Space') {
+                    e.preventDefault();
+                    if (player.grounded) {
+                        player.vy = 13.5;
+                        player.grounded = false;
+                    }
+                }
+            });
+
+            window.addEventListener('keyup', e => {
+                keys[e.code] = false;
+            });
+
+            // Camera Orbit via Pointer Lock OR Click-and-Drag (Works inside any browser/iframe!)
+            renderer.domElement.addEventListener('mousedown', e => {
+                if (gameState !== 'PLAYING') return;
+                sfx.init();
+                fadeControlHint();
+
+                if (e.button === 0) {
+                    isDraggingLook = true;
+                    lastDragX = e.clientX;
+                    lastDragY = e.clientY;
+                    performPrimaryAction();
+                    // Try optional pointer lock on desktop if allowed
+                    if (renderer.domElement.requestPointerLock && document.pointerLockElement !== renderer.domElement) {
+                        try {
+                            renderer.domElement.requestPointerLock();
+                        } catch (err) {
+                            // Seamless drag fallback remains active!
+                        }
+                    }
+                } else if (e.button === 2) {
+                    isDraggingLook = true;
+                    lastDragX = e.clientX;
+                    lastDragY = e.clientY;
+                }
+            });
+
+            window.addEventListener('mousemove', e => {
+                if (gameState !== 'PLAYING' || !player) return;
+                if (document.pointerLockElement === renderer.domElement) {
+                    player.yaw -= e.movementX * 0.0032;
+                    player.pitch = Math.max(-0.25, Math.min(0.85, player.pitch + e.movementY * 0.0028));
+                } else if (isDraggingLook) {
+                    const dx = e.clientX - lastDragX;
+                    const dy = e.clientY - lastDragY;
+                    lastDragX = e.clientX;
+                    lastDragY = e.clientY;
+                    player.yaw -= dx * 0.006;
+                    player.pitch = Math.max(-0.25, Math.min(0.85, player.pitch + dy * 0.005));
+                }
+            });
+
+            window.addEventListener('mouseup', () => {
+                isDraggingLook = false;
+            });
+
+            renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+
+            // Touch Camera Drag on Canvas
+            renderer.domElement.addEventListener('touchstart', e => {
+                if (gameState !== 'PLAYING') return;
+                sfx.init();
+                const t = e.touches[0];
+                isDraggingLook = true;
+                lastDragX = t.clientX;
+                lastDragY = t.clientY;
+            }, { passive: true });
+
+            renderer.domElement.addEventListener('touchmove', e => {
+                if (gameState !== 'PLAYING' || !isDraggingLook || !player) return;
+                const t = e.touches[0];
+                const dx = t.clientX - lastDragX;
+                const dy = t.clientY - lastDragY;
+                lastDragX = t.clientX;
+                lastDragY = t.clientY;
+                player.yaw -= dx * 0.007;
+                player.pitch = Math.max(-0.25, Math.min(0.85, player.pitch + dy * 0.006));
+            }, { passive: true });
+
+            renderer.domElement.addEventListener('touchend', () => {
+                isDraggingLook = false;
+            }, { passive: true });
+
+            // ==========================================
+            // 10. HOTBAR, BUILDING & COMBAT ACTIONS
+            // ==========================================
+            function selectWeaponSlot(slotIdx) {
+                buildMode = false;
+                blueprintGroup.visible = false;
+                player.activeSlot = slotIdx;
+                player.drinkTimer = 0;
+                document.getElementById('drinkProgressWrap').classList.add('hidden');
+
+                // Switch 3D held item model
+                player.rig.pickaxeGroup.visible = slotIdx === 0;
+                player.rig.blasterGroup.visible = slotIdx === 1 || slotIdx === 2;
+
+                updateHotbarUI();
+            }
+
+            function toggleBuildMode() {
+                buildMode = !buildMode;
+                blueprintGroup.visible = buildMode;
+                updateHotbarUI();
+            }
+
+            function handleBuildKey(piece) {
+                if (buildMode && selectedBuildPiece === piece) {
+                    // Quick-build: pressing same build key places structure right away!
+                    performPrimaryAction();
+                } else {
+                    buildMode = true;
+                    selectedBuildPiece = piece;
+                    blueprintGroup.visible = true;
+                    updateHotbarUI();
+                }
+            }
+
+            function updateHotbarUI() {
+                for (let i = 0; i < 4; i++) {
+                    const el = document.getElementById(`slot${i}`);
+                    el.classList.toggle('slot-active', !buildMode && player.activeSlot === i);
+                }
+                document.getElementById('buildWallBtn').classList.toggle('build-active', buildMode && selectedBuildPiece === 'wall');
+                document.getElementById('buildRampBtn').classList.toggle('build-active', buildMode && selectedBuildPiece === 'ramp');
+                document.getElementById('buildFloorBtn').classList.toggle('build-active', buildMode && selectedBuildPiece === 'floor');
+            }
+
+            function consumeMaterials(cost) {
+                if (player.mats.wood >= cost) { player.mats.wood -= cost; return 'wood'; }
+                if (player.mats.brick >= cost) { player.mats.brick -= cost; return 'brick'; }
+                if (player.mats.metal >= cost) { player.mats.metal -= cost; return 'metal'; }
+                return null;
+            }
+
+            function performPrimaryAction() {
+                if (gameState !== 'PLAYING' || !player) return;
+
+                // A. BUILD MODE: Place 3D Wall, Ramp, or Floor
+                if (buildMode) {
+                    const matUsed = consumeMaterials(10);
+                    if (!matUsed) {
+                        showEventBanner('NEED 10 MATERIALS — SWING PICKAXE AT TREES!', 1800);
+                        return;
+                    }
+                    const snap = getSnappedBuildTransform(player.x, player.y, player.z, player.yaw);
+                    placeStructure('player', selectedBuildPiece, snap.gx, snap.gy, snap.gz, snap.cardinalYaw, matUsed);
+                    sfx.playBuildThud();
+                    matchStats.built++;
+                    spawnParticles3D(snap.gx, snap.gy + 1.5, snap.gz, 0x22d3ee, 10);
+                    updateHUD();
+                    return;
+                }
+
+                // B. SLOT 0: PICKAXE HARVESTING SWING
+                if (player.activeSlot === 0) {
+                    if (player.swingTimer > 0) return;
+                    player.swingTimer = 0.28;
+
+                    const reachX = player.x - Math.sin(player.yaw) * 2.8;
+                    const reachZ = player.z - Math.cos(player.yaw) * 2.8;
+
+                    // Check harvestable trees, rocks, crates
+                    for (let i = harvestNodes.length - 1; i >= 0; i--) {
+                        const node = harvestNodes[i];
+                        if (Math.hypot(reachX - node.x, reachZ - node.z) < node.radius + 1.8) {
+                            sfx.playPickaxeHit(node.matType);
+                            node.hp -= 35;
+                            player.mats[node.matType] += node.yieldAmount;
+                            matchStats.matsGathered += node.yieldAmount;
+                            spawnParticles3D(node.x, 2.0, node.z, node.matType === 'wood' ? 0x4ade80 : (node.matType === 'brick' ? 0x94a3b8 : 0x38bdf8), 10);
+                            showEventBanner(`+${node.yieldAmount} ${node.matType.toUpperCase()}!`, 1100);
+
+                            // Shake tree/rock
+                            node.mesh.scale.set(1.12, 0.9, 1.12);
+                            setTimeout(() => { if (node.mesh) node.mesh.scale.set(1, 1, 1); }, 100);
+
+                            if (node.hp <= 0) {
+                                scene.remove(node.mesh);
+                                harvestNodes.splice(i, 1);
+                            }
+                            updateHUD();
+                            return;
+                        }
+                    }
+
+                    // Also allow opening nearby chest with pickaxe!
+                    tryOpenNearbyChest();
+                    sfx.playPickaxeHit('wood');
+                    return;
+                }
+
+                // C. SLOT 1: PAINT-BLASTER AR (Rapid Fire)
+                if (player.activeSlot === 1) {
+                    if (player.fireCooldown > 0) return;
+                    player.fireCooldown = 0.16;
+                    sfx.playBlasterShot(false);
+                    fireProjectile('player', player.x, player.y + 1.6, player.z, player.yaw, player.pitch, 24, 0xfacc15, 0);
+                    return;
+                }
+
+                // D. SLOT 2: BOOM-SHOTTY (5-Pellet Spread Burst)
+                if (player.activeSlot === 2) {
+                    if (player.fireCooldown > 0) return;
+                    player.fireCooldown = 0.65;
+                    sfx.playBlasterShot(true);
+                    for (let p = -2; p <= 2; p++) {
+                        fireProjectile('player', player.x, player.y + 1.55, player.z, player.yaw + p * 0.075, player.pitch + (Math.random() - 0.5) * 0.05, 16, 0xf472b6, 0.45);
+                    }
+                    return;
+                }
+
+                // E. SLOT 3: MINI-SHIELD POTION
+                if (player.activeSlot === 3) {
+                    if (player.shield >= 100 || player.shieldPotions <= 0 || player.drinkTimer > 0) return;
+                    player.drinkTimer = 1.1;
+                    sfx.playShieldGulp();
+                    document.getElementById('drinkProgressWrap').classList.remove('hidden');
+                }
+            }
+
+            function fireProjectile(owner, ox, oy, oz, yaw, pitch, damage, colorHex, maxLife = 0) {
+                const speed = 68;
+                const vx = -Math.sin(yaw) * Math.cos(pitch) * speed;
+                const vy = -Math.sin(pitch) * speed * 0.45;
+                const vz = -Math.cos(yaw) * Math.cos(pitch) * speed;
+
+                const mesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.24, 0.24, 0.9),
+                    new THREE.MeshBasicMaterial({ color: colorHex })
+                );
+                mesh.position.set(ox + vx * 0.03, oy, oz + vz * 0.03);
+                mesh.rotation.y = yaw;
+                scene.add(mesh);
+
+                projectiles.push({
+                    owner,
+                    mesh,
+                    x: mesh.position.x,
+                    y: mesh.position.y,
+                    z: mesh.position.z,
+                    vx, vy, vz,
+                    damage,
+                    life: maxLife > 0 ? maxLife : 1.35
+                });
+            }
+
+            function tryOpenNearbyChest() {
+                for (let c of lootChests) {
+                    if (!c.opened && Math.hypot(player.x - c.x, player.z - c.z) < 4.2) {
+                        c.opened = true;
+                        c.mesh.children[1].rotation.x = -0.8; // Flip chest lid open!
+                        sfx.playChestChime();
+                        spawnParticles3D(c.x, 1.5, c.z, 0xfacc15, 22);
+
+                        player.mats.wood += 60;
+                        player.mats.brick += 40;
+                        player.mats.metal += 30;
+                        player.shieldPotions += 2;
+                        matchStats.matsGathered += 130;
+
+                        showEventBanner('LOOT CHEST OPENED! +2 MINI-SHIELDS & +130 MATS!', 2400);
+                        updateHUD();
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            function spawnParticles3D(x, y, z, colorHex, count = 12) {
+                const geo = new THREE.BoxGeometry(0.26, 0.26, 0.26);
+                const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+                for (let i = 0; i < count; i++) {
+                    const m = new THREE.Mesh(geo, mat);
+                    m.position.set(x, y, z);
+                    scene.add(m);
+                    particles.push({
+                        mesh: m,
+                        vx: (Math.random() - 0.5) * 11,
+                        vy: 3 + Math.random() * 8,
+                        vz: (Math.random() - 0.5) * 11,
+                        life: 0.5
+                    });
+                }
+            }
+
+            let bannerTimeout = null;
+            function showEventBanner(text, duration = 2000) {
+                const el = document.getElementById('eventBanner');
+                el.textContent = text;
+                el.classList.remove('hidden');
+                if (bannerTimeout) clearTimeout(bannerTimeout);
+                bannerTimeout = setTimeout(() => el.classList.add('hidden'), duration);
+            }
+
+            function triggerHitmarker() {
+                const hm = document.getElementById('hitmarker');
+                hm.classList.remove('hidden');
+                setTimeout(() => hm.classList.add('hidden'), 120);
+            }
+
+            // ==========================================
+            // 11. WALKABLE RAMP, FLOOR & WALL PHYSICS
+            // ==========================================
+            function resolveGroundAndStructures(entity, prevY) {
+                let groundHeight = 0; // Island ground level
+
+                for (let s of worldStructures) {
+                    if (s.hp <= 0) continue;
+
+                    if (s.type === 'solid' || s.type === 'floor') {
+                        const halfW = s.w / 2 + 0.35;
+                        const halfD = s.d / 2 + 0.35;
+                        if (Math.abs(entity.x - s.x) <= halfW && Math.abs(entity.z - s.z) <= halfD) {
+                            if (prevY >= s.y - 0.45 && entity.y <= s.y + 0.25) {
+                                groundHeight = Math.max(groundHeight, s.y);
+                            }
+                        }
+                    } else if (s.type === 'ramp') {
+                        // Transform entity position into ramp's local orientation so player can smoothly run UP ramps!
+                        const dx = entity.x - s.x;
+                        const dz = entity.z - s.z;
+                        const cosY = Math.cos(-s.yaw);
+                        const sinY = Math.sin(-s.yaw);
+                        const localX = dx * cosY - dz * sinY;
+                        const localZ = dx * sinY + dz * cosY;
+
+                        if (Math.abs(localX) <= s.w / 2 + 0.4 && Math.abs(localZ) <= s.d / 2 + 0.4) {
+                            // LocalZ goes from +2 (bottom of ramp) to -2 (top of ramp)
+                            const t = Math.max(0, Math.min(1, (s.d / 2 - localZ) / s.d));
+                            const rampY = s.y + t * s.h;
+                            if (prevY >= rampY - 0.8 && entity.y <= rampY + 0.6) {
+                                groundHeight = Math.max(groundHeight, rampY);
+                            }
+                        }
+                    } else if (s.type === 'wall') {
+                        // Horizontal push-out collision for walls
+                        const dx = entity.x - s.x;
+                        const dz = entity.z - s.z;
+                        const cosY = Math.cos(-s.yaw);
+                        const sinY = Math.sin(-s.yaw);
+                        const localX = dx * cosY - dz * sinY;
+                        const localZ = dx * sinY + dz * cosY;
+
+                        if (
+                            entity.y < s.y + s.h - 0.2 &&
+                            entity.y + 2.0 > s.y &&
+                            Math.abs(localX) < s.w / 2 + 0.35 &&
+                            Math.abs(localZ) < 0.75
+                        ) {
+                            const pushZ = localZ >= 0 ? 0.75 : -0.75;
+                            const worldPushX = localX * Math.cos(s.yaw) - pushZ * Math.sin(s.yaw);
+                            const worldPushZ = localX * Math.sin(s.yaw) + pushZ * Math.cos(s.yaw);
+                            entity.x = s.x + worldPushX;
+                            entity.z = s.z + worldPushZ;
+                        }
+                    }
+                }
+
+                return groundHeight;
+            }
+
+            // ==========================================
+            // 12. MAIN SIMULATION LOOP
+            // ==========================================
+            function update(dt) {
+                const nowSec = Date.now() * 0.003;
+
+                // Lobby Idle Animation
+                if (gameState === 'LOBBY') {
+                    if (player && player.rig) {
+                        player.rig.mesh.position.set(0, 0.6 + Math.abs(Math.sin(nowSec * 1.4)) * 0.25, 4);
+                        player.rig.mesh.rotation.y = Math.sin(nowSec * 0.65) * 0.4;
+                        camera.position.set(0, 3.0, 9.5);
+                        camera.lookAt(0, 2.0, 2);
+                    }
+                    return;
+                }
+
+                if (gameState !== 'PLAYING') return;
+
+                // 1. Update Shrinking Storm Circle
+                stormState.phaseTimer -= dt;
+                if (stormState.phaseTimer <= 0) {
+                    stormState.phase++;
+                    stormState.phaseTimer = 28;
+                    stormState.targetRadius = Math.max(18, stormState.targetRadius * 0.55);
+                }
+                stormState.radius += (stormState.targetRadius - stormState.radius) * dt * 0.08;
+                stormState.x += (stormState.targetX - stormState.x) * dt * 0.08;
+                stormState.z += (stormState.targetZ - stormState.z) * dt * 0.08;
+                updateStormMesh();
+
+                // 2. Player Movement & Camera Turning (Q/E or Touch Turn buttons)
+                if (keys['KeyQ'] || mobileTurning === -1) player.yaw += 2.2 * dt;
+                if (keys['KeyE'] || mobileTurning === 1) player.yaw -= 2.2 * dt;
+
+                let forward = 0, strafe = 0;
+                if (keys['KeyW'] || keys['ArrowUp']) forward += 1;
+                if (keys['KeyS'] || keys['ArrowDown']) forward -= 1;
+                if (keys['KeyA'] || keys['ArrowLeft']) strafe -= 1;
+                if (keys['KeyD'] || keys['ArrowRight']) strafe += 1;
+
+                if (forward !== 0 || strafe !== 0) {
+                    fadeControlHint();
+                    const len = Math.hypot(forward, strafe);
+                    forward /= len;
+                    strafe /= len;
+                }
+
+                const moveSpeed = 13.5;
+                const sinY = Math.sin(player.yaw);
+                const cosY = Math.cos(player.yaw);
+
+                player.x += (-sinY * forward + cosY * strafe) * moveSpeed * dt;
+                player.z += (-cosY * forward - sinY * strafe) * moveSpeed * dt;
+
+                // Keep player on the island
+                player.x = Math.max(-ISLAND_HALF + 2, Math.min(ISLAND_HALF - 2, player.x));
+                player.z = Math.max(-ISLAND_HALF + 2, Math.min(ISLAND_HALF - 2, player.z));
+
+                // Gravity & Walkable Structures
+                const prevY = player.y;
+                player.vy -= 34 * dt;
+                player.y += player.vy * dt;
+
+                const groundH = resolveGroundAndStructures(player, prevY);
+                if (player.y <= groundH) {
+                    player.y = groundH;
+                    player.vy = 0;
+                    player.grounded = true;
+                } else {
+                    player.grounded = false;
+                }
+
+                // Cooldowns & Shield Drinking
+                if (player.fireCooldown > 0) player.fireCooldown -= dt;
+                if (player.swingTimer > 0) {
+                    player.swingTimer -= dt;
+                    player.rig.handPivot.rotation.x = -Math.sin((player.swingTimer / 0.28) * Math.PI) * 1.8;
+                } else {
+                    player.rig.handPivot.rotation.x = 0;
+                }
+
+                if (player.drinkTimer > 0) {
+                    player.drinkTimer -= dt;
+                    const pct = Math.min(100, ((1.1 - player.drinkTimer) / 1.1) * 100);
+                    document.getElementById('drinkProgressBar').style.width = `${pct}%`;
+                    if (player.drinkTimer <= 0) {
+                        player.drinkTimer = 0;
+                        player.shieldPotions--;
+                        player.shield = Math.min(100, player.shield + 25);
+                        document.getElementById('drinkProgressWrap').classList.add('hidden');
+                        spawnParticles3D(player.x, player.y + 1.5, player.z, 0x22d3ee, 16);
+                        showEventBanner('+25 SHIELD RESTORED! 🛡', 1400);
+                    }
+                }
+
+                // Storm Damage Tick if Player is outside the Safe Circle
+                if (Math.hypot(player.x - stormState.x, player.z - stormState.z) > stormState.radius) {
+                    damageEntity(player, 6 * dt, true);
+                }
+
+                // Update 3D Player Mesh & Running Limb Animation
+                player.rig.mesh.position.set(player.x, player.y, player.z);
+                player.rig.mesh.rotation.y = player.yaw;
+
+                if (forward !== 0 || strafe !== 0) {
+                    player.runCycle += dt * 13;
+                    const swing = Math.sin(player.runCycle) * 0.65;
+                    player.rig.leftLeg.rotation.x = swing;
+                    player.rig.rightLeg.rotation.x = -swing;
+                    player.rig.leftArm.rotation.x = -swing * 0.7;
+                } else {
+                    player.rig.leftLeg.rotation.x = 0;
+                    player.rig.rightLeg.rotation.x = 0;
+                    player.rig.leftArm.rotation.x = 0;
+                }
+
+                // Update Glowing Blueprint Hologram Preview in Build Mode
+                if (buildMode) {
+                    const snap = getSnappedBuildTransform(player.x, player.y, player.z, player.yaw);
+                    blueprintGroup.position.set(snap.gx, snap.gy, snap.gz);
+                    blueprintGroup.rotation.y = snap.cardinalYaw;
+
+                    bpWallMesh.visible = selectedBuildPiece === 'wall';
+                    bpWallMesh.position.y = WALL_HEIGHT / 2;
+
+                    bpFloorMesh.visible = selectedBuildPiece === 'floor';
+                    bpFloorMesh.position.y = 0.15;
+
+                    bpRampMesh.visible = selectedBuildPiece === 'ramp';
+                    bpRampMesh.position.y = WALL_HEIGHT / 2;
+                }
+
+                // Check Proximity to Unopened Loot Chests
+                const nearChest = lootChests.some(c => !c.opened && Math.hypot(player.x - c.x, player.z - c.z) < 4.2);
+                document.getElementById('interactPrompt').classList.toggle('hidden', !nearChest);
+
+                // 3. Update Over-The-Shoulder Third-Person Camera
+                const camDist = 6.2;
+                const shoulderOffset = 1.15;
+                const camX = player.x + Math.sin(player.yaw) * camDist + Math.cos(player.yaw) * shoulderOffset;
+                const camZ = player.z + Math.cos(player.yaw) * camDist - Math.sin(player.yaw) * shoulderOffset;
+                const camY = player.y + 3.1 + player.pitch * 3.2;
+
+                camera.position.lerp(new THREE.Vector3(camX, camY, camZ), Math.min(1, dt * 18));
+                const lookTargetX = player.x - Math.sin(player.yaw) * 14 + Math.cos(player.yaw) * 0.6;
+                const lookTargetZ = player.z - Math.cos(player.yaw) * 14 - Math.sin(player.yaw) * 0.6;
+                const lookTargetY = player.y + 2.1 - player.pitch * 8;
+                camera.lookAt(lookTargetX, lookTargetY, lookTargetZ);
+
+                // 4. Update AI Island Rivals
+                updateRivals(dt);
+
+                // 5. Update Blaster Projectiles
+                updateProjectiles(dt);
+
+                // 6. Update 3D Particles
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const pt = particles[i];
+                    pt.mesh.position.x += pt.vx * dt;
+                    pt.mesh.position.y += pt.vy * dt;
+                    pt.mesh.position.z += pt.vz * dt;
+                    pt.vy -= 22 * dt;
+                    pt.life -= dt;
+                    pt.mesh.scale.setScalar(Math.max(0.01, pt.life / 0.5));
+                    if (pt.life <= 0) {
+                        scene.remove(pt.mesh);
+                        particles.splice(i, 1);
+                    }
+                }
+
+                updateHUD();
+            }
+
+            function updateRivals(dt) {
+                let aliveCount = 1; // Player
+
+                for (let i = 0; i < rivals.length; i++) {
+                    const r = rivals[i];
+                    if (!r.alive) continue;
+                    aliveCount++;
+
+                    if (r.fireCooldown > 0) r.fireCooldown -= dt;
+                    if (r.buildCooldown > 0) r.buildCooldown -= dt;
+
+                    // Storm damage on AI rivals
+                    if (Math.hypot(r.x - stormState.x, r.z - stormState.z) > stormState.radius) {
+                        damageEntity(r, 8 * dt, false);
+                        if (!r.alive) continue;
+                        // Run toward safe zone center
+                        r.aiTargetX = stormState.x;
+                        r.aiTargetZ = stormState.z;
+                    }
+
+                    // Check nearest target (player or another rival)
+                    let nearestTarget = null;
+                    let nearestDist = 42;
+
+                    const dPlayer = Math.hypot(player.x - r.x, player.z - r.z);
+                    if (dPlayer < nearestDist) {
+                        nearestDist = dPlayer;
+                        nearestTarget = player;
+                    }
+
+                    for (let j = 0; j < rivals.length; j++) {
+                        if (i === j || !rivals[j].alive) continue;
+                        const dBot = Math.hypot(rivals[j].x - r.x, rivals[j].z - r.z);
+                        if (dBot < nearestDist) {
+                            nearestDist = dBot;
+                            nearestTarget = rivals[j];
+                        }
+                    }
+
+                    if (nearestTarget) {
+                        // Face target and fire colorful blaster bolts!
+                        r.yaw = Math.atan2(r.x - nearestTarget.x, r.z - nearestTarget.z);
+                        if (r.fireCooldown <= 0) {
+                            r.fireCooldown = 0.75 + Math.random() * 0.7;
+                            fireProjectile(r, r.x, r.y + 1.6, r.z, r.yaw, 0, 12, 0x38bdf8, 1.1);
+                        }
+                        // Strafe around target
+                        r.x += Math.cos(r.yaw) * 5.5 * dt;
+                        r.z -= Math.sin(r.yaw) * 5.5 * dt;
+                    } else {
+                        // Patrol toward waypoint
+                        r.aiMoveTimer -= dt;
+                        if (r.aiMoveTimer <= 0 || Math.hypot(r.aiTargetX - r.x, r.aiTargetZ - r.z) < 4) {
+                            r.aiMoveTimer = 3 + Math.random() * 3;
+                            const a = Math.random() * Math.PI * 2;
+                            const rad = Math.random() * Math.min(80, stormState.radius * 0.75);
+                            r.aiTargetX = stormState.x + Math.cos(a) * rad;
+                            r.aiTargetZ = stormState.z + Math.sin(a) * rad;
+                        }
+                        r.yaw = Math.atan2(r.x - r.aiTargetX, r.z - r.aiTargetZ);
+                        r.x -= Math.sin(r.yaw) * 7.5 * dt;
+                        r.z -= Math.cos(r.yaw) * 7.5 * dt;
+                    }
+
+                    r.x = Math.max(-ISLAND_HALF + 4, Math.min(ISLAND_HALF - 4, r.x));
+                    r.z = Math.max(-ISLAND_HALF + 4, Math.min(ISLAND_HALF - 4, r.z));
+
+                    const groundH = resolveGroundAndStructures(r, r.y + 0.5);
+                    r.y = groundH;
+
+                    r.rig.mesh.position.set(r.x, r.y, r.z);
+                    r.rig.mesh.rotation.y = r.yaw;
+                    r.runCycle += dt * 10;
+                    r.rig.leftLeg.rotation.x = Math.sin(r.runCycle) * 0.5;
+                    r.rig.rightLeg.rotation.x = -Math.sin(r.runCycle) * 0.5;
+                }
+
+                // Victory Royale Check!
+                if (aliveCount === 1 && gameState === 'PLAYING') {
+                    triggerMatchEnd(true);
+                }
+            }
+
+            function updateProjectiles(dt) {
+                for (let i = projectiles.length - 1; i >= 0; i--) {
+                    const p = projectiles[i];
+                    p.x += p.vx * dt;
+                    p.y += p.vy * dt;
+                    p.z += p.vz * dt;
+                    p.life -= dt;
+                    p.mesh.position.set(p.x, p.y, p.z);
+
+                    if (p.life <= 0 || p.y < 0) {
+                        scene.remove(p.mesh);
+                        projectiles.splice(i, 1);
+                        continue;
+                    }
+
+                    let hit = false;
+
+                    // Check Hit on Structures (Walls/Buildings block shots!)
+                    for (let s of worldStructures) {
+                        if (s.hp <= 0) continue;
+                        if (
+                            Math.abs(p.x - s.x) < s.w / 2 + 0.3 &&
+                            Math.abs(p.z - s.z) < s.d / 2 + 0.3 &&
+                            p.y >= s.y - 0.2 &&
+                            p.y <= s.y + s.h + 0.2
+                        ) {
+                            hit = true;
+                            spawnParticles3D(p.x, p.y, p.z, 0xfacc15, 5);
+                            if (s.hp < 5000) {
+                                s.hp -= p.damage;
+                                if (s.hp <= 0) {
+                                    scene.remove(s.mesh);
+                                }
+                            }
+                            break;
+                        }
+                    }
+
+                    // Check Hit on Player
+                    if (!hit && p.owner !== 'player') {
+                        if (Math.hypot(p.x - player.x, p.z - player.z) < 0.85 && p.y >= player.y && p.y <= player.y + 2.6) {
+                            hit = true;
+                            damageEntity(player, p.damage, true);
+                            spawnParticles3D(p.x, p.y, p.z, 0x38bdf8, 8);
+                        }
+                    }
+
+                    // Check Hit on AI Rivals
+                    if (!hit) {
+                        for (let r of rivals) {
+                            if (!r.alive || p.owner === r) continue;
+                            if (Math.hypot(p.x - r.x, p.z - r.z) < 0.9 && p.y >= r.y && p.y <= r.y + 2.6) {
+                                hit = true;
+                                if (p.owner === 'player') triggerHitmarker();
+                                spawnParticles3D(p.x, p.y, p.z, 0xfacc15, 8);
+
+                                // AI Rival builds a defensive wooden wall when shot at!
+                                if (r.buildCooldown <= 0) {
+                                    r.buildCooldown = 3.5;
+                                    const snap = getSnappedBuildTransform(r.x, r.y, r.z, r.yaw);
+                                    placeStructure(r, 'wall', snap.gx, snap.gy, snap.gz, snap.cardinalYaw, 'wood');
+                                }
+
+                                damageEntity(r, p.damage, false, p.owner === 'player');
+                                break;
+                            }
+                        }
+                    }
+
+                    if (hit) {
+                        scene.remove(p.mesh);
+                        projectiles.splice(i, 1);
+                    }
+                }
+            }
+
+            function damageEntity(target, amount, isPlayer, byPlayer = false) {
+                if (target.shield > 0) {
+                    const absorbed = Math.min(target.shield, amount);
+                    target.shield -= absorbed;
+                    target.hp -= (amount - absorbed);
+                } else {
+                    target.hp -= amount;
+                }
+
+                if (target.hp <= 0) {
+                    target.hp = 0;
+                    if (isPlayer) {
+                        sfx.playEliminationBeam();
+                        triggerMatchEnd(false);
+                    } else if (target.alive) {
+                        target.alive = false;
+                        // Friendly Teleport Drone Beam-Up!
+                        spawnParticles3D(target.x, target.y + 1.5, target.z, 0x22d3ee, 26);
+                        scene.remove(target.rig.mesh);
+
+                        if (byPlayer) {
+                            sfx.playEliminationBeam();
+                            matchStats.elims++;
+                            player.mats.wood += 30;
+                            player.mats.brick += 20;
+                            showEventBanner(`ELIMINATED ${target.name}! (+50 MATS)`, 2400);
+                        }
+                    }
+                }
+            }
+
+            // ==========================================
+            // 13. HUD, MINI-MAP RADAR & LOCKER UI
+            // ==========================================
+            const minimapCanvas = document.getElementById('minimapCanvas');
+            const miniCtx = minimapCanvas.getContext('2d');
+
+            function updateHUD() {
+                if (!player) return;
+
+                document.getElementById('hudShieldText').textContent = Math.ceil(player.shield);
+                document.getElementById('hudShieldBar').style.width = `${player.shield}%`;
+
+                document.getElementById('hudHealthText').textContent = Math.ceil(player.hp);
+                document.getElementById('hudHealthBar').style.width = `${player.hp}%`;
+
+                document.getElementById('matWood').textContent = player.mats.wood;
+                document.getElementById('matBrick').textContent = player.mats.brick;
+                document.getElementById('matMetal').textContent = player.mats.metal;
+                document.getElementById('shieldPotionCount').textContent = player.shieldPotions;
+
+                const aliveCount = 1 + rivals.filter(r => r.alive).length;
+                document.getElementById('hudAlive').textContent = aliveCount;
+                document.getElementById('hudElims').textContent = matchStats.elims;
+
+                const secs = Math.max(0, Math.ceil(stormState.phaseTimer));
+                document.getElementById('hudStormTimer').textContent = `0:${secs < 10 ? '0' : ''}${secs}`;
+
+                // Nearest POI Label
+                let closestPoi = POIS[0];
+                let bestD = Infinity;
+                POIS.forEach(p => {
+                    const d = Math.hypot(player.x - p.x, player.z - p.z);
+                    if (d < bestD) { bestD = d; closestPoi = p; }
+                });
+                document.getElementById('hudPoiName').textContent = closestPoi.name;
+
+                drawMinimap();
+            }
+
+            function drawMinimap() {
+                const mw = minimapCanvas.width;
+                const mh = minimapCanvas.height;
+                const cx = mw / 2;
+                const cy = mh / 2;
+                const scale = (mw / 2 - 6) / ISLAND_HALF;
+
+                miniCtx.clearRect(0, 0, mw, mh);
+
+                // Ocean & Island
+                miniCtx.fillStyle = '#0284c7';
+                miniCtx.fillRect(0, 0, mw, mh);
+
+                miniCtx.fillStyle = '#4ade80';
+                miniCtx.fillRect(cx - ISLAND_HALF * scale, cy - ISLAND_HALF * scale, ISLAND_HALF * 2 * scale, ISLAND_HALF * 2 * scale);
+
+                // Loot Lake Center
+                miniCtx.fillStyle = '#22d3ee';
+                miniCtx.beginPath();
+                miniCtx.arc(cx, cy, 24 * scale, 0, Math.PI * 2);
+                miniCtx.fill();
+
+                // Safe Zone Target Circle (White)
+                miniCtx.strokeStyle = '#ffffff';
+                miniCtx.lineWidth = 1.5;
+                miniCtx.beginPath();
+                miniCtx.arc(cx + stormState.targetX * scale, cy + stormState.targetZ * scale, stormState.targetRadius * scale, 0, Math.PI * 2);
+                miniCtx.stroke();
+
+                // Current Storm Wall Circle (Purple)
+                miniCtx.strokeStyle = '#c084fc';
+                miniCtx.lineWidth = 2.5;
+                miniCtx.beginPath();
+                miniCtx.arc(cx + stormState.x * scale, cy + stormState.z * scale, stormState.radius * scale, 0, Math.PI * 2);
+                miniCtx.stroke();
+
+                // Unopened Golden Chests
+                lootChests.forEach(c => {
+                    if (c.opened) return;
+                    miniCtx.fillStyle = '#facc15';
+                    miniCtx.fillRect(cx + c.x * scale - 2, cy + c.z * scale - 2, 4, 4);
+                });
+
+                // Player Arrow
+                const px = cx + player.x * scale;
+                const py = cy + player.z * scale;
+                miniCtx.save();
+                miniCtx.translate(px, py);
+                miniCtx.rotate(-player.yaw);
+                miniCtx.fillStyle = '#ffffff';
+                miniCtx.beginPath();
+                miniCtx.moveTo(0, -5);
+                miniCtx.lineTo(4, 4);
+                miniCtx.lineTo(-4, 4);
+                miniCtx.closePath();
+                miniCtx.fill();
+                miniCtx.restore();
+            }
+
+            function renderCharacterLocker() {
+                document.getElementById('lobbyWins').textContent = saveData.wins;
+                document.getElementById('lobbyStars').textContent = saveData.stars;
+
+                const grid = document.getElementById('lockerGrid');
+                grid.innerHTML = '';
+
+                LOCKER_OUTFITS.forEach(outfit => {
+                    const unlocked = saveData.unlockedSkins.includes(outfit.id);
+                    const selected = saveData.selectedSkin === outfit.id;
+
+                    const btn = document.createElement('button');
+                    btn.className = `br-btn rounded-2xl p-2 border-2 flex flex-col items-center cursor-pointer ${
+                        selected
+                            ? 'bg-slate-900/95 border-amber-300 shadow-[0_0_16px_rgba(250,204,21,0.6)]'
+                            : 'bg-slate-950/75 border-white/20 hover:border-white/50'
+                    }`;
+
+                    btn.innerHTML = `
+                        <div class="text-xl sm:text-2xl mb-0.5">${outfit.icon}</div>
+                        <div class="font-orbitron text-[10px] font-black text-white leading-tight">${outfit.name}</div>
+                        <div class="text-[10px] font-bold mt-1 ${selected ? 'text-amber-300' : (unlocked ? 'text-cyan-300' : 'text-emerald-300')}">
+                            ${selected ? 'EQUIPPED ★' : (unlocked ? 'SELECT' : `${outfit.cost} ⭐`)}
+                        </div>
+                    `;
+
+                    btn.onclick = () => {
+                        sfx.init();
+                        if (unlocked) {
+                            saveData.selectedSkin = outfit.id;
+                            persistSaveData();
+                            createPlayerEntity();
+                            sfx.playChestChime();
+                            renderCharacterLocker();
+                        } else if (saveData.stars >= outfit.cost) {
+                            saveData.stars -= outfit.cost;
+                            saveData.unlockedSkins.push(outfit.id);
+                            saveData.selectedSkin = outfit.id;
+                            persistSaveData();
+                            createPlayerEntity();
+                            sfx.playVictoryFanfare();
+                            renderCharacterLocker();
+                        } else {
+                            sfx.playBuildThud();
+                        }
+                    };
+
+                    grid.appendChild(btn);
+                });
+            }
+
+            function startMatch() {
+                sfx.init();
+                sfx.playChestChime();
+
+                // Clean up previous player-built structures
+                playerBuiltStructures.forEach(s => scene.remove(s.mesh));
+                playerBuiltStructures = [];
+                worldStructures = worldStructures.filter(s => s.hp > 5000);
+
+                projectiles.forEach(p => scene.remove(p.mesh));
+                projectiles = [];
+
+                matchStats = { elims: 0, built: 0, matsGathered: 0, starsEarned: 0 };
+
+                populateHarvestables();
+                populateLootChests();
+                resetStorm();
+                createPlayerEntity();
+                spawnRivals();
+
+                // Drop player onto a clear landing spot near Loot Lake dock
+                player.x = 0;
+                player.y = 0.6;
+                player.z = 4;
+                selectWeaponSlot(0);
+
+                document.getElementById('lobbyOverlay').classList.add('hidden');
+                document.getElementById('matchEndModal').classList.add('hidden');
+                document.getElementById('hudOverlay').classList.remove('hidden');
+                document.getElementById('crosshair').classList.remove('hidden');
+
+                gameState = 'PLAYING';
+                updateHUD();
+            }
+
+            function triggerMatchEnd(isVictory) {
+                gameState = 'ENDED';
+                if (document.pointerLockElement === renderer.domElement && document.exitPointerLock) {
+                    try { document.exitPointerLock(); } catch (e) {}
+                }
+
+                document.getElementById('hudOverlay').classList.add('hidden');
+                document.getElementById('crosshair').classList.add('hidden');
+                document.getElementById('interactPrompt').classList.add('hidden');
+
+                const aliveRemaining = 1 + rivals.filter(r => r.alive).length;
+                const placement = isVictory ? 1 : aliveRemaining;
+                const starsReward = (isVictory ? 50 : 10) + matchStats.elims * 15;
+
+                if (isVictory) {
+                    saveData.wins++;
+                    sfx.playVictoryFanfare();
+                }
+                saveData.stars += starsReward;
+                persistSaveData();
+
+                document.getElementById('victoryBanner').classList.toggle('hidden', !isVictory);
+                document.getElementById('endTitle').textContent = isVictory ? '#1 VICTORY ROYALE!' : `#${placement} PLACE!`;
+                document.getElementById('endSubtitle').textContent = isVictory ? 'LAST HERO STANDING!' : 'BEAMED UP TO LOBBY!';
+                document.getElementById('endElims').textContent = matchStats.elims;
+                document.getElementById('endBuilt').textContent = matchStats.built;
+                document.getElementById('endMats').textContent = matchStats.matsGathered;
+                document.getElementById('endStars').textContent = `+${starsReward} ⭐`;
+
+                document.getElementById('matchEndModal').classList.remove('hidden');
+            }
+
+            // ==========================================
+            // 14. HUD & LOBBY BUTTON WIRING
+            // ==========================================
+            document.getElementById('readyUpBtn').addEventListener('click', startMatch);
+            document.getElementById('playAgainBtn').addEventListener('click', startMatch);
+
+            document.getElementById('backToLockerBtn').addEventListener('click', () => {
+                document.getElementById('matchEndModal').classList.add('hidden');
+                createPlayerEntity();
+                renderCharacterLocker();
+                document.getElementById('lobbyOverlay').classList.remove('hidden');
+                gameState = 'LOBBY';
+            });
+
+            // Hotbar & Build Buttons
+            for (let i = 0; i < 4; i++) {
+                document.getElementById(`slot${i}`).addEventListener('click', () => selectWeaponSlot(i));
+            }
+            document.getElementById('buildWallBtn').addEventListener('click', () => handleBuildKey('wall'));
+            document.getElementById('buildRampBtn').addEventListener('click', () => handleBuildKey('ramp'));
+            document.getElementById('buildFloorBtn').addEventListener('click', () => handleBuildKey('floor'));
+
+            // Mobile Action Pad
+            let mobileTurning = 0;
+            document.getElementById('mobJumpBtn').addEventListener('click', () => {
+                if (gameState === 'PLAYING' && player.grounded) {
+                    player.vy = 13.5;
+                    player.grounded = false;
+                }
+            });
+            document.getElementById('mobFireBtn').addEventListener('click', () => {
+                if (gameState === 'PLAYING') {
+                    if (!tryOpenNearbyChest()) performPrimaryAction();
+                }
+            });
+            document.getElementById('mobTurnL').addEventListener('touchstart', () => mobileTurning = 1, { passive: true });
+            document.getElementById('mobTurnL').addEventListener('touchend', () => mobileTurning = 0, { passive: true });
+            document.getElementById('mobTurnR').addEventListener('touchstart', () => mobileTurning = -1, { passive: true });
+            document.getElementById('mobTurnR').addEventListener('touchend', () => mobileTurning = 0, { passive: true });
+
+            document.getElementById('muteBtn').addEventListener('click', () => {
+                sfx.init();
+                const muted = sfx.toggleMute();
+                document.getElementById('soundOnIcon').classList.toggle('hidden', muted);
+                document.getElementById('soundOffIcon').classList.toggle('hidden', !muted);
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            // ==========================================
+            // 15. INITIALIZE LOBBY & START 60FPS LOOP
+            // ==========================================
+            populateHarvestables();
+            populateLootChests();
+            createPlayerEntity();
+            renderCharacterLocker();
+
+            function animate(timestamp) {
+                if (!lastTime) lastTime = timestamp;
+                const dt = Math.min(0.05, (timestamp - lastTime) / 1000);
+                lastTime = timestamp;
+
+                update(dt);
+                renderer.render(scene, camera);
+
+                requestAnimationFrame(animate);
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        window.onload = function () {
+            ensureThreeLoaded(bootBuildRoyale);
+        };
+    </script>
+</body>
+</html>
